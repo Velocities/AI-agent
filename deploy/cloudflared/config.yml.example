@@ -3,6 +3,11 @@
 #
 # The ai-agent service listens on loopback (`ai-agent serve`). This tunnel is the HTTPS front.
 # Cloudflare terminates TLS. The origin stays HTTP.
+#
+# A tunnel created in the Cloudflare dashboard (cloudflared tunnel run --token)
+# does not read this file. Edit that tunnel's public hostnames in the dashboard.
+# The Discord bot needs its own /callback route, ahead of the no-path rule below.
+# See clients/discord/README.md.
 
 tunnel: TUNNEL_UUID
 credentials-file: ~/.cloudflared/TUNNEL_UUID.json
