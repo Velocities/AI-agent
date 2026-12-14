@@ -6,6 +6,7 @@ import asyncio
 import stat
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -26,7 +27,9 @@ from ai_agent_discord.chat import (
     workflow_command,
     workflow_gate,
 )
-from ai_agent_discord.config import load_config, redirect_url
+from ai_agent_discord.app import main as discord_main
+from ai_agent_discord.config import default_env_path, env_path, load_config, redirect_url
+from ai_agent_discord.config_cmd import main as config_main
 from ai_agent_discord.oauth import (
     LoginBroker,
     OAuthServer,
@@ -72,6 +75,14 @@ def _deployment(url: str = ORIGIN, conversation_id: str | None = None) -> Deploy
     )
 
 
+def _login_from_authorize_url(url: str) -> str:
+    redirect = parse_qs(urlsplit(url).query)["redirect_to"][0]
+    parts = urlsplit(redirect)
+    assert parts.query == ""
+    assert parts.path == "/callback"
+    return parse_qs(parts.fragment)["login"][0]
+
+
 def test_authorize_url_carries_state() -> None:
     _verifier, challenge = pkce_pair()
     url = authorize_url(
@@ -107,6 +118,137 @@ def test_load_config_requires_token_and_public_url(tmp_path: Path) -> None:
     assert config.oauth_port == 53683
     assert config.guild_id == 42
     assert config.state_path == tmp_path / "state.json"
+
+
+def test_env_file_supplies_values_unless_the_process_has_them(tmp_path: Path) -> None:
+    env_file = tmp_path / "env"
+    env_file.write_text(
+        "\n".join(
+            [
+                "# discord bot",
+                "export DISCORD_BOT_TOKEN='from-file'",
+                "DISCORD_PUBLIC_URL=\"https://bot.example.com\"",
+                "DISCORD_OAUTH_PORT=53690",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    from_file = load_config({}, env_file=env_file)
+    assert from_file.token == "from-file"
+    assert from_file.public_url == "https://bot.example.com"
+    assert from_file.oauth_port == 53690
+
+    overridden = load_config(
+        {
+            "DISCORD_BOT_TOKEN": "from-process",
+            "DISCORD_PUBLIC_URL": "https://other.example.com",
+        },
+        env_file=env_file,
+    )
+    assert overridden.token == "from-process"
+    assert overridden.public_url == "https://other.example.com"
+    assert overridden.oauth_port == 53690
+
+    missing = tmp_path / "missing"
+    with pytest.raises(ValueError, match=str(missing)):
+        load_config({}, env_file=missing)
+
+
+def test_default_env_file_is_dot_env() -> None:
+    assert default_env_path().name == ".env"
+    assert default_env_path() == Path.home() / ".config" / "ai-agent-discord" / ".env"
+
+
+def test_config_path_prints_the_env_file_without_creating_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "private" / "env"
+    code = config_main(["path"], environ={"AI_AGENT_DISCORD_ENV": str(target)})
+    assert code == 0
+    assert capsys.readouterr().out.strip() == str(target.resolve())
+    assert not target.exists()
+    assert not target.parent.exists()
+
+
+def test_config_without_a_subcommand_lists_path_and_set(capsys: pytest.CaptureFixture[str]) -> None:
+    code = config_main([])
+    assert code == 0
+    help_text = capsys.readouterr().out
+    assert "path" in help_text
+    assert "set" in help_text
+
+
+def test_config_set_creates_a_private_env_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    target = tmp_path / "ai-agent-discord" / "env"
+    code = config_main(
+        ["set", "--token", "secret-token", "--public-url", "https://bot.example.com/"],
+        environ={"AI_AGENT_DISCORD_ENV": str(target)},
+        interactive=False,
+    )
+    assert code == 0
+    captured = capsys.readouterr()
+    assert "secret-token" not in captured.out
+    assert str(target.resolve()) in captured.out
+    assert stat.S_IMODE(target.parent.stat().st_mode) == 0o700
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+    loaded = load_config({}, env_file=target)
+    assert loaded.token == "secret-token"
+    assert loaded.public_url == "https://bot.example.com"
+
+    again = config_main(
+        ["set", "--oauth-port", "53690", "--guild-id", "42"],
+        environ={"AI_AGENT_DISCORD_ENV": str(target)},
+        interactive=False,
+    )
+    assert again == 0
+    capsys.readouterr()
+    loaded = load_config({}, env_file=target)
+    assert loaded.token == "secret-token"
+    assert loaded.oauth_port == 53690
+    assert loaded.guild_id == 42
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+def test_config_set_leaves_an_existing_custom_directory_mode_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    parent = tmp_path / "shared"
+    parent.mkdir()
+    parent.chmod(0o755)
+    target = parent / "env"
+    code = config_main(
+        ["set", "--token", "secret-token", "--public-url", "https://bot.example.com"],
+        environ={"AI_AGENT_DISCORD_ENV": str(target)},
+        interactive=False,
+    )
+    assert code == 0
+    capsys.readouterr()
+    assert stat.S_IMODE(parent.stat().st_mode) == 0o755
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+def test_config_set_rejects_a_bad_public_url_before_creating_the_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    target = tmp_path / "new" / "env"
+    code = config_main(
+        ["set", "--public-url", "https://bot.example.com/discord"],
+        environ={"AI_AGENT_DISCORD_ENV": str(target)},
+        interactive=False,
+    )
+    assert code == 2
+    assert not target.exists()
+    assert not target.parent.exists()
+    assert "origin" in capsys.readouterr().err
+
+
+def test_discord_command_routes_config_and_rejects_unknown_commands(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert discord_main(["config", "path"]) == 0
+    assert capsys.readouterr().out.strip() == str(env_path().expanduser().resolve())
+    assert discord_main(["nope"]) == 2
 
 
 def test_each_discord_user_keeps_their_own_deployment_and_session(tmp_path: Path) -> None:
@@ -192,15 +334,14 @@ def test_login_saves_only_the_matching_discord_account(tmp_path: Path) -> None:
         exchange=exchange,
     )
     url = broker.begin(ALICE, _deployment())
-    assert "state=" in url
-    state = url.split("state=", 1)[1].split("&", 1)[0]
-    mismatch = broker.complete({"code": ["bob-code"], "state": [state]})
+    state = _login_from_authorize_url(url)
+    mismatch = broker.complete({"code": ["bob-code"], "login": [state]})
     assert "does not match" in mismatch
     assert store.session_for(ALICE, ORIGIN) is None
 
     url = broker.begin(ALICE, _deployment())
-    state = url.split("state=", 1)[1].split("&", 1)[0]
-    matched = broker.complete({"code": ["alice-code"], "state": [state]})
+    state = _login_from_authorize_url(url)
+    matched = broker.complete({"code": ["alice-code"], "login": [state]})
     assert "Signed in" in matched
     saved = store.session_for(ALICE, ORIGIN)
     assert saved is not None
@@ -217,13 +358,21 @@ def test_oauth_callback_http(tmp_path: Path) -> None:
 
     broker = LoginBroker(store, redirect_url="http://127.0.0.1/callback", exchange=exchange)
     url = broker.begin(ALICE, _deployment())
-    state = url.split("state=", 1)[1].split("&", 1)[0]
+    state = _login_from_authorize_url(url)
     server = OAuthServer(broker, "127.0.0.1", 0)
     server.start()
     try:
+        held = httpx.get(
+            f"http://127.0.0.1:{server.port}/callback",
+            params={"code": "ok"},
+        )
+        assert held.status_code == 200
+        assert "text/html" in held.headers["content-type"]
+        assert "location.hash" in held.text
+        assert store.session_for(ALICE, ORIGIN) is None
         response = httpx.get(
             f"http://127.0.0.1:{server.port}/callback",
-            params={"code": "ok", "state": state},
+            params={"code": "ok", "login": state},
         )
     finally:
         server.close()

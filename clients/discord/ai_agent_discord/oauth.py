@@ -14,7 +14,7 @@ import threading
 import time
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse, urlsplit, urlunsplit
 
 import httpx
 
@@ -63,18 +63,21 @@ class LoginBroker:
         with self._lock:
             self._drop_expired()
             self._pending[state] = pending
+        # Supabase uses the authorize `state` parameter itself and does not
+        # send it back. A query parameter on redirect_to is part of the allow
+        # list check, so a mismatch falls back to the project Site URL. The
+        # fragment is ignored by that check and kept when the code is added.
         return authorize_url(
             supabase_url=deployment.supabase_url,
             anon_key=deployment.supabase_publishable_key,
-            redirect_to=self.redirect_url,
+            redirect_to=_redirect_with_login(self.redirect_url, state),
             challenge=challenge,
-            state=state,
         )
 
     def complete(self, query: dict[str, list[str]]) -> str:
         error = _first(query, "error_description") or _first(query, "error")
         code = _first(query, "code")
-        state = _first(query, "state")
+        state = _first(query, "login") or _first(query, "state")
         if error and not code:
             return f"Discord sign-in failed: {error}"
         if not code or not state:
@@ -149,6 +152,34 @@ class OAuthServer:
         self._httpd = None
 
 
+def _redirect_with_login(redirect_url: str, login: str) -> str:
+    parts = urlsplit(redirect_url)
+    fragment = urlencode({"login": login})
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, parts.query, fragment))
+
+
+_FRAGMENT_PAGE = """<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Signing in</title></head>
+<body>
+<p>Finishing sign-in…</p>
+<script>
+const hash = new URLSearchParams((location.hash || "").replace(/^#/, ""));
+const login = hash.get("login");
+if (!login) {
+  document.body.textContent = "Discord sign-in did not return a code. Run /login again.";
+} else {
+  const next = new URL(location.href);
+  next.hash = "";
+  next.searchParams.set("login", login);
+  location.replace(next.toString());
+}
+</script>
+</body>
+</html>
+"""
+
+
 def discord_user_id_from_token(access_token: str) -> str | None:
     """Discord snowflake carried in a Supabase access token.
 
@@ -195,10 +226,23 @@ def _handler(broker: LoginBroker):
             if parsed.path != "/callback":
                 self.send_error(404)
                 return
-            message = broker.complete(parse_qs(parsed.query))
+            query = parse_qs(parsed.query)
+            # The browser does not send the fragment. The page copies `login`
+            # into the query string and requests this path again.
+            if not _first(query, "login") and not _first(query, "state") and not _first(query, "error"):
+                body = _FRAGMENT_PAGE.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            message = broker.complete(query)
             body = message.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)

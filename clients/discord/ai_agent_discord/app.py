@@ -4,18 +4,32 @@ from __future__ import annotations
 
 import sys
 
-from ai_agent_discord.config import load_config, redirect_url
+from ai_agent_discord.config import env_file_warning, env_path, load_config, redirect_url
 from ai_agent_discord.oauth import LoginBroker, OAuthServer
 from ai_agent_discord.store import UserStore
 
 
 def main(argv: list[str] | None = None) -> int:
-    del argv
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args[:1] == ["config"]:
+        from ai_agent_discord.config_cmd import main as config_main
+
+        return config_main(args[1:])
+    if args:
+        print("usage: ai-agent-discord [config]", file=sys.stderr)
+        return 2
+    return _run_bot()
+
+
+def _run_bot() -> int:
     try:
         config = load_config()
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 2
+    warning = env_file_warning(env_path())
+    if warning:
+        print(warning, file=sys.stderr)
     try:
         from ai_agent_discord.bot import AgentBot
     except ImportError as exc:

@@ -457,6 +457,8 @@ cloudflared tunnel --config deploy/cloudflared/config.yml run
 
 Leave the API and cloudflared running. With the systemd unit, the API is `ai-agent.service` and cloudflared is still its own process. `https://agent.example.com/health` should return the same JSON.
 
+The Discord bot's sign-in page is a second route on that hostname: path `/callback` to `http://127.0.0.1:53683`, listed before the no-path rule that points at the API. A dashboard-managed tunnel is edited in the tunnel's public hostnames, not in this YAML. See [`clients/discord/README.md`](clients/discord/README.md).
+
 Leave `SUPABASE_JWT_SECRET` empty. Set it only if this Supabase project still signs tokens with the legacy shared secret (HS256).
 
 ---
