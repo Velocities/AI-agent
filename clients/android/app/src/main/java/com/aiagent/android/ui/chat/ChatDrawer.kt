@@ -2,12 +2,16 @@ package com.aiagent.android.ui.chat
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -37,9 +40,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,28 +71,16 @@ fun ChatDrawerContent(
     onChangeServer: () -> Unit,
     onShowAuthDebug: () -> Unit,
     onOpenPersonalization: () -> Unit,
-    onOpenMonitoring: (() -> Unit)? = null,
-    onOpenApkBuilds: (() -> Unit)? = null,
+    onOpenAdminViews: (() -> Unit)? = null,
 ) {
     var pendingDelete by remember { mutableStateOf<ConversationSummary?>(null) }
     var workflowOpen by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.padding(vertical = 12.dp)) {
-        FilledTonalButton(
-            onClick = onNewChat,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(48.dp),
-        ) {
-            Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("New chat")
-        }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(
-            onClick = { workflowOpen = true },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(48.dp),
-        ) {
-            Text("Workflow")
-        }
+        NewChatWorkflowSplit(
+            onNewChat = onNewChat,
+            onWorkflow = { workflowOpen = true },
+        )
         if (workflowOpen) {
             WorkflowPickerDialog(
                 workflows = chat.workflows,
@@ -105,26 +100,13 @@ fun ChatDrawerContent(
             Spacer(Modifier.width(8.dp))
             Text("Settings")
         }
-        if (onOpenMonitoring != null) {
+        if (onOpenAdminViews != null) {
             Spacer(Modifier.height(8.dp))
             OutlinedButton(
-                onClick = onOpenMonitoring,
+                onClick = onOpenAdminViews,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(48.dp),
             ) {
-                Icon(AppIcons.Monitor, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Monitoring")
-            }
-        }
-        if (onOpenApkBuilds != null) {
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = onOpenApkBuilds,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(48.dp),
-            ) {
-                Icon(AppIcons.Download, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("App builds")
+                Text("Admin views")
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -321,6 +303,72 @@ private fun AccountRow(
                         menuOpen = false
                         onSignOut()
                     },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewChatWorkflowSplit(
+    onNewChat: () -> Unit,
+    onWorkflow: () -> Unit,
+) {
+    val outline = MaterialTheme.colorScheme.outline
+    val pill = RoundedCornerShape(percent = 50)
+    // One shared pill. Each half owns its own click target; the container does not.
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .height(48.dp)
+            .border(1.dp, outline, pill)
+            .clip(pill)
+            .drawWithContent {
+                drawContent()
+                val stroke = 1.dp.toPx()
+                drawRect(
+                    color = outline,
+                    topLeft = Offset((size.width - stroke) / 2f, 0f),
+                    size = Size(stroke, size.height),
+                )
+            },
+    ) {
+        Row(Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .clickable(role = Role.Button, onClick = onNewChat),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    AppIcons.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "New chat",
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(role = Role.Button, onClick = onWorkflow),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Workflow",
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge,
                 )
             }
         }

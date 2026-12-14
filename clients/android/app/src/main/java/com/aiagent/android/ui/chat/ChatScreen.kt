@@ -150,6 +150,8 @@ fun ChatScreen(
     var showAuthDebug by remember { mutableStateOf(false) }
     var confirmDeleteCurrent by remember { mutableStateOf(false) }
     var showModelInfo by rememberSaveable { mutableStateOf(false) }
+    // Survives the trip into Monitoring or App builds, so Back lands on this picker again.
+    var showAdminViews by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.error) {
         state.error?.let {
@@ -314,6 +316,7 @@ fun ChatScreen(
         val drawerWidth = max(maxWidth * 0.5f, 260.dp).coerceAtMost(maxWidth * 0.85f)
         ModalNavigationDrawer(
             drawerState = drawerState,
+            gesturesEnabled = !showAdminViews,
             drawerContent = {
                 ModalDrawerSheet(modifier = Modifier.width(drawerWidth)) {
                     ChatDrawerContent(
@@ -329,13 +332,11 @@ fun ChatScreen(
                         onChangeServer = { closeDrawerThen(onChangeServer) },
                         onShowAuthDebug = { closeDrawerThen { showAuthDebug = true } },
                         onOpenPersonalization = { closeDrawerThen(onOpenPersonalization) },
-                        onOpenMonitoring = if (auth.isAdmin) {
-                            { closeDrawerThen(onOpenMonitoring) }
-                        } else {
-                            null
-                        },
-                        onOpenApkBuilds = if (auth.isAdmin) {
-                            { closeDrawerThen(onOpenApkBuilds) }
+                        onOpenAdminViews = if (auth.isAdmin) {
+                            {
+                                showAdminViews = true
+                                scope.launch { drawerState.close() }
+                            }
                         } else {
                             null
                         },
@@ -452,6 +453,13 @@ fun ChatScreen(
                     }
                 }
             }
+        }
+        if (showAdminViews && auth.isAdmin) {
+            AdminViewsModal(
+                onDismiss = { showAdminViews = false },
+                onOpenMonitoring = onOpenMonitoring,
+                onOpenApkBuilds = onOpenApkBuilds,
+            )
         }
     }
 
