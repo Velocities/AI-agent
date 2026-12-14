@@ -34,9 +34,9 @@ One entry covers every Discord user of that deployment. Add the same kind of ent
 
 `DISCORD_PUBLIC_URL` is only the origin, such as `https://agent.example.com`. The bot listens on `DISCORD_OAUTH_HOST` (default `0.0.0.0`) and `DISCORD_OAUTH_PORT` (default `53683`). Something in front has to forward `https://<that-origin>/callback` to `http://127.0.0.1:53683`.
 
-For a Cloudflare tunnel created in the dashboard (a service that runs `cloudflared tunnel run --token`), the live routes are on the tunnel, not in [`deploy/cloudflared/config.yml.example`](../../deploy/cloudflared/config.yml.example). That file is for a tunnel you start yourself with `cloudflared tunnel --config … run`. In the dashboard, open the tunnel and look for its public hostnames. The control is labeled **Public Hostname**, **Published application**, or **Add route**, depending on the page.
+For a Cloudflare tunnel created in the dashboard (a service that runs `cloudflared tunnel run --token`), the live routes are on the tunnel, not in [`deploy/cloudflared/config.yml.example`](../../deploy/cloudflared/config.yml.example). That file is what a tunnel you start yourself with `cloudflared tunnel --config … run` reads, and it already lists this route first. In the dashboard, open the tunnel and look for its public hostnames. The control is labeled **Public Hostname**, **Published application**, or **Add route**, depending on the page. Install and checks: [`deploy/cloudflared/README.md`](../../deploy/cloudflared/README.md).
 
-Add a route for the same hostname as the API, path `/callback`, service `http://127.0.0.1:53683`. Leave the existing hostname route, the one with no path, pointed at the API (`http://127.0.0.1:8000`). Ingress is first match. The `/callback` route has to sit above the no-path route for that hostname, or `/callback` is sent to the API.
+Add a route for the same hostname as the API, path `^/callback$`, service `http://127.0.0.1:53683`. The path is a regular expression. `^/callback$` matches only that path. Leave the existing hostname route, the one with no path, pointed at the API (`http://127.0.0.1:8000`). Ingress is first match. The `/callback` route has to sit above the no-path route for that hostname, or `/callback` is sent to the API.
 
 You can tell which process answered:
 
@@ -47,6 +47,13 @@ You can tell which process answered:
 | `localhost` in the address bar | Supabase rejected the redirect and used **Site URL**. |
 
 The bot process has to be running before you open the login link. A stopped bot is a connection error from the tunnel, not either of the pages above.
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:53683/callback
+curl -sS https://agent.example.com/callback
+```
+
+The first command prints `200` when the bot is listening. The second is the bot's HTML page. JSON `{"detail":"Not Found"}` means the API received `/callback`.
 
 ## Run
 

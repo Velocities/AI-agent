@@ -19,7 +19,7 @@ ai-agent-chat --local  # loopback chat, no sign-in (starts serve for you)
 # or remote: ai-agent serve on the server, then ai-agent-chat login && ai-agent-chat
 ```
 
-On an Ubuntu server, use [Path G — Ubuntu production (systemd)](#path-g-ubuntu-production-systemd) (`sudo systemctl enable --now ai-agent`) instead of leaving a terminal open. Details: [`deploy/systemd/README.md`](deploy/systemd/README.md).
+On an Ubuntu server, use [Path G — Ubuntu production (systemd)](#path-g-ubuntu-production-systemd) (`sudo systemctl enable --now ai-agent`) instead of leaving a terminal open. Details: [`deploy/systemd/README.md`](deploy/systemd/README.md). The order for Supabase, the tunnel, and a GPU host is [`deploy/README.md`](deploy/README.md).
 
 **Requirements:**
 - Python 3.11+
@@ -253,7 +253,7 @@ sudo apt install -y python3-venv python3-pip acl docker-buildx
 
 `docker-buildx` is the BuildKit plugin workflow image builds use. The package depends on Docker, so this installs the engine as well. `sudo deploy/systemd/install.sh` installs the same package if it is still missing.
 
-Install **Ollama** ([ollama.com](https://ollama.com/)) or **vLLM** on the same machine. The Python package does not install them.
+Install **Ollama** ([ollama.com](https://ollama.com/)) or **vLLM** on the same machine. The Python package does not install them. On an NVIDIA host, the driver blacklist and the Ollama boot order are in [`deploy/README.md`](deploy/README.md#5-gpu).
 
 ```bash
 ollama pull qwen3:14b   # example; match LLM_MODEL in .env
@@ -336,6 +336,8 @@ sudo systemctl status ai-agent
 curl -s http://127.0.0.1:8000/health
 sudo journalctl -u ai-agent -b -n 50 --no-pager
 ```
+
+`{"status":"ok"}` means the API is listening. Supabase, the public hostname, and the GPU checks are the rest of [`deploy/README.md`](deploy/README.md).
 
 `active (running)` with status `Listening on http://127.0.0.1:8000` and `{"status":"ok"}` from `/health` mean the stack is up. The first start can take minutes while the model loads; the unit stays `activating (start)` until the API socket is open.
 
@@ -448,16 +450,21 @@ cloudflared tunnel login
 cloudflared tunnel create ai-agent
 ```
 
-Copy [`deploy/cloudflared/config.yml.example`](deploy/cloudflared/config.yml.example) to `deploy/cloudflared/config.yml`. Fill in the tunnel id, the credentials file path from the create command, and your hostname. If you changed `API_BIND_PORT`, change the origin port too.
+Copy [`deploy/cloudflared/config.yml.example`](deploy/cloudflared/config.yml.example) to `deploy/cloudflared/config.yml`. Fill in the tunnel id, the credentials file path from the create command, and your hostname. If you changed `API_BIND_PORT`, change the origin port too. The example already lists `/callback` ahead of the API. A dashboard tunnel (`cloudflared tunnel run --token`) does not read that file. Both modes, the systemd unit, and the checks are in [`deploy/cloudflared/README.md`](deploy/cloudflared/README.md).
 
 ```bash
 cloudflared tunnel route dns ai-agent agent.example.com
 cloudflared tunnel --config deploy/cloudflared/config.yml run
 ```
 
-Leave the API and cloudflared running. With the systemd unit, the API is `ai-agent.service` and cloudflared is still its own process. `https://agent.example.com/health` should return the same JSON.
+Leave the API and cloudflared running. With the systemd unit, the API is `ai-agent.service` and cloudflared is still its own process.
 
-The Discord bot's sign-in page is a second route on that hostname: path `/callback` to `http://127.0.0.1:53683`, listed before the no-path rule that points at the API. A dashboard-managed tunnel is edited in the tunnel's public hostnames, not in this YAML. See [`clients/discord/README.md`](clients/discord/README.md).
+```bash
+curl -sS http://127.0.0.1:8000/health
+curl -sS https://agent.example.com/health
+```
+
+Both print `{"status":"ok"}`. The Discord bot's sign-in page is the `/callback` route to `http://127.0.0.1:53683`. See [`clients/discord/README.md`](clients/discord/README.md).
 
 Leave `SUPABASE_JWT_SECRET` empty. Set it only if this Supabase project still signs tokens with the legacy shared secret (HS256).
 
@@ -1025,7 +1032,8 @@ clients/cli/      # Terminal chat client (`ai_agent_cli`, entry `ai-agent-chat`)
 clients/python/   # HTTP client shared by the terminal and Discord clients (`ai_agent_client`)
 clients/discord/  # Discord bot (`ai_agent_discord`, entry `ai-agent-discord`)
 clients/android/  # Discord sign-in, then reads chats from ai-agent-serve
-deploy/cloudflared/  # Example Cloudflare Tunnel config for Path F
+deploy/            # Server checklist (Supabase, tunnel, GPU) — README.md
+deploy/cloudflared/  # Tunnel ingress example, token unit, and checks
 deploy/systemd/   # Ubuntu service unit and installer (`ai-agent.service`)
 supabase/         # SQL migrations (profiles only for now)
 tests/

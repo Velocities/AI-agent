@@ -1,0 +1,19 @@
+# Dashboard tunnel (cloudflared tunnel run --token).
+# `sudo cloudflared service install <token>` writes this unit and
+# /etc/cloudflared/token. Compare a running host with `systemctl cat cloudflared`.
+# Do not commit the token file.
+
+[Unit]
+Description=Cloudflare Tunnel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+TimeoutStartSec=15
+Type=notify
+ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run --token-file /etc/cloudflared/token
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

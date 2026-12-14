@@ -5,14 +5,20 @@
 # Cloudflare terminates TLS. The origin stays HTTP.
 #
 # A tunnel created in the Cloudflare dashboard (cloudflared tunnel run --token)
-# does not read this file. Edit that tunnel's public hostnames in the dashboard.
-# The Discord bot needs its own /callback route, ahead of the no-path rule below.
-# See clients/discord/README.md.
+# does not read this file. Put the same three routes on that tunnel's public
+# hostnames. See deploy/cloudflared/README.md.
+#
+# `path` is a Go regular expression, and it is not anchored unless you anchor it.
+# `^/callback$` matches only that path. It has to be listed before the no-path
+# rule, or /callback is sent to the API.
 
 tunnel: TUNNEL_UUID
 credentials-file: ~/.cloudflared/TUNNEL_UUID.json
 
 ingress:
+  - hostname: agent.example.com
+    path: ^/callback$
+    service: http://127.0.0.1:53683
   - hostname: agent.example.com
     service: http://127.0.0.1:8000
   - service: http_status:404

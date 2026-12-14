@@ -16,7 +16,7 @@ ai-agent serve
    └── API (main thread, 127.0.0.1, API_BIND_PORT)
 ```
 
-Cloudflare Tunnel stays a separate program. Point it at the API, not at the facade and not at the engine. See [Path F](../../README.md#path-f--public-api-through-cloudflare) and [`deploy/cloudflared/config.yml.example`](../cloudflared/config.yml.example).
+Cloudflare Tunnel stays a separate program. Point it at the API, not at the facade and not at the engine. See [Path F](../../README.md#path-f--public-api-through-cloudflare), [`deploy/cloudflared/README.md`](../cloudflared/README.md), and the checklist in [`deploy/README.md`](../README.md).
 
 ## 1. Install the application
 
